@@ -3,8 +3,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { createHash, randomBytes } from "node:crypto";
+import { hashToken, requireAuth, type AuthEnv } from "../middleware/requireAuth";
 
-export const auth = new Hono();
+export const auth = new Hono<AuthEnv>();
 
 const registerSchema = z.object({
   name: z.string().trim().min(2),
@@ -73,4 +74,18 @@ auth.post("/login", async (c) => {
   const { passwordHash: _ignored, ...user } = found;
   
   return c.json({ token, user });
+});
+
+auth.get("/me", requireAuth, async (c) => {
+  const user = await prisma.user.findUnique({
+    where: { id: c.get("userId") },
+    omit: { passwordHash: true },
+  });
+  if (!user) return c.text("Sessão expirada.", 401);
+  return c.json(user);
+});
+
+auth.post("/logout", requireAuth, async (c) => {
+  await prisma.session.delete({ where: { tokenHash: c.get("tokenHash") } });
+  return c.body(null, 204);
 });

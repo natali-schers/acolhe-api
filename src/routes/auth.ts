@@ -2,10 +2,10 @@ import bcrypt from "bcryptjs";
 import { Hono } from "hono";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { createHash, randomBytes } from "node:crypto";
 
 export const auth = new Hono();
 
-// O formato que o cadastro precisa ter
 const registerSchema = z.object({
   name: z.string().trim().min(2),
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -13,6 +13,13 @@ const registerSchema = z.object({
   password: z.string().min(8).max(72),
   accountRole: z.enum(["pessoa", "cuidador", "medico"]),
 });
+
+const loginSchema = z.object({
+  login: z.string().trim().toLowerCase(),
+  password: z.string().min(1),
+});
+
+const SESSION_DAYS = 30;
 
 auth.post("/register", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -34,4 +41,36 @@ auth.post("/register", async (c) => {
   });
   
   return c.json(user, 201);
+});
+
+auth.post("/login", async (c) => {
+  const body = await c.req.json().catch(() => null);
+
+  const result = loginSchema.safeParse(body);
+
+  if (!result.success) return c.text("Informe e-mail e senha.", 400);
+
+  const { login, password } = result.data;
+
+  const found = await prisma.user.findUnique({ where: { email: login } });
+
+  const passwordOk = found && (await bcrypt.compare(password, found.passwordHash));
+
+  if (!found || !passwordOk) return c.text("E-mail ou senha incorretos.", 401);
+
+  const token = randomBytes(32).toString("hex");
+
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  
+  await prisma.session.create({
+    data: {
+      tokenHash,
+      userId: found.id,
+      expiresAt: new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000),
+    },
+  });
+
+  const { passwordHash: _ignored, ...user } = found;
+  
+  return c.json({ token, user });
 });

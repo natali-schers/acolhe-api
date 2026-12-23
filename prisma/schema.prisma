@@ -24,6 +24,7 @@ model User {
   sessions     Session[]
   patient        Patient?
   caregiverLinks Caregiver[]
+  accessibility  Json?
 }
 
 model Session {

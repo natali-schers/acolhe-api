@@ -1,9 +1,6 @@
-import { createHash } from "node:crypto";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "../lib/prisma";
-
-export const hashToken = (token: string) =>
-  createHash("sha256").update(token).digest("hex");
+import { hashToken } from "../lib/session";
 
 export type AuthEnv = { Variables: { userId: string; tokenHash: string } };
 

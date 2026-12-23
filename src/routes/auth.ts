@@ -1,9 +1,10 @@
 import bcrypt from "bcryptjs";
 import { Hono } from "hono";
 import { z } from "zod";
+import { getApiUser } from "../lib/serializers";
+import { createSession } from "../lib/session";
 import { prisma } from "../lib/prisma";
-import { createHash, randomBytes } from "node:crypto";
-import { hashToken, requireAuth, type AuthEnv } from "../middleware/requireAuth";
+import { requireAuth, type AuthEnv } from "../middleware/requireAuth";
 
 export const auth = new Hono<AuthEnv>();
 
@@ -19,8 +20,6 @@ const loginSchema = z.object({
   login: z.string().trim().toLowerCase(),
   password: z.string().min(1),
 });
-
-const SESSION_DAYS = 30;
 
 auth.post("/register", async (c) => {
   const body = await c.req.json().catch(() => null);
@@ -59,28 +58,15 @@ auth.post("/login", async (c) => {
 
   if (!found || !passwordOk) return c.text("E-mail ou senha incorretos.", 401);
 
-  const token = randomBytes(32).toString("hex");
-
-  const tokenHash = createHash("sha256").update(token).digest("hex");
-  
-  await prisma.session.create({
-    data: {
-      tokenHash,
-      userId: found.id,
-      expiresAt: new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000),
-    },
-  });
-
   const { passwordHash: _ignored, ...user } = found;
-  
-  return c.json({ token, user });
+
+  const token = await createSession(found.id);
+
+  return c.json({ token, user: await getApiUser(found.id) });
 });
 
 auth.get("/me", requireAuth, async (c) => {
-  const user = await prisma.user.findUnique({
-    where: { id: c.get("userId") },
-    omit: { passwordHash: true },
-  });
+  const user = await getApiUser(c.get("userId"));
   if (!user) return c.text("Sessão expirada.", 401);
   return c.json(user);
 });

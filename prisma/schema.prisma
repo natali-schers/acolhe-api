@@ -22,6 +22,8 @@ model User {
   accountRole  AccountRole
   createdAt    DateTime    @default(now())
   sessions     Session[]
+  patient        Patient?
+  caregiverLinks Caregiver[]
 }
 
 model Session {
@@ -31,4 +33,87 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   expiresAt DateTime
+}
+
+enum PatientStatus {
+  estavel
+  atencao
+  em_alerta
+}
+
+enum CaregiverRelationType {
+  familiar
+  vizinho
+  amigo
+  cuidador_profissional
+  outro
+}
+
+enum CaregiverLevel {
+  cuidador
+  apoio
+}
+
+enum CaregiverStatus {
+  ativo
+  convite_pendente
+  pausado
+}
+
+enum AlertChannel {
+  app
+  whatsapp
+  sms
+}
+
+model Patient {
+  id            String        @id @default(uuid())
+  name          String
+  birthYear     Int
+  city          String
+  phone         String?
+  status        PatientStatus @default(estavel)
+  attentionNote String?
+  inviteCode    String        @unique
+
+  // Endereço, separado em partes para o formulário
+  zipCode    String?
+  street     String?
+  number     String?
+  complement String?
+  district   String?
+
+  // Conta da própria pessoa cuidada (opcional)
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  caregivers Caregiver[]
+  createdAt  DateTime    @default(now())
+}
+
+model Caregiver {
+  id        String  @id @default(uuid())
+  patientId String
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  // Conta do cuidador (vazia para contatos de apoio, que não usam o app)
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  name         String
+  relation     String
+  relationType CaregiverRelationType
+  phone        String
+  order        Int
+  status       CaregiverStatus       @default(ativo)
+  level        CaregiverLevel
+  channels     AlertChannel[]
+  waitMinutes  Int                   @default(2)
+
+  // Permissões
+  receivesAlerts Boolean @default(true)
+  canViewHealth  Boolean @default(false)
+  canViewRoutine Boolean @default(false)
+
+  @@index([patientId])
 }

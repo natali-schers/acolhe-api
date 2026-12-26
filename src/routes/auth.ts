@@ -5,19 +5,13 @@ import { getApiUser } from "../lib/serializers";
 import { createSession } from "../lib/session";
 import { prisma } from "../lib/prisma";
 import { requireAuth, type AuthEnv } from "../middleware/requireAuth";
+import { HttpError } from "../lib/errors";
+import { registerAccount, registerSchema } from "../lib/register";
 
 export const auth = new Hono<AuthEnv>();
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2),
-  email: z.string().trim().toLowerCase().pipe(z.email()),
-  phone: z.string().optional(),
-  password: z.string().min(8).max(72),
-  accountRole: z.enum(["pessoa", "cuidador", "medico"]),
-});
-
 const loginSchema = z.object({
-  login: z.string().trim().toLowerCase(),
+  email: z.string().trim().toLowerCase(),
   password: z.string().min(1),
 });
 
@@ -27,20 +21,14 @@ auth.post("/register", async (c) => {
 
   if (!result.success) return c.text("Confira os dados enviados.", 400);
 
-  const { password, ...data } = result.data;
-
-  const existing = await prisma.user.findUnique({ where: { email: data.email } });
-
-  if (existing) return c.text("Já existe uma conta com este e-mail.", 409);
-
-  const passwordHash = await bcrypt.hash(password, 10);
-
-  const user = await prisma.user.create({
-    data: { ...data, passwordHash },
-    omit: { passwordHash: true },
-  });
-  
-  return c.json(user, 201);
+  try {
+    const userId = await registerAccount(result.data);
+    const token = await createSession(userId);
+    return c.json({ token, user: await getApiUser(userId) }, 201);
+  } catch (e) {
+    if (e instanceof HttpError) return c.text(e.message, e.status);
+    throw e;
+  }
 });
 
 auth.post("/login", async (c) => {
@@ -50,9 +38,9 @@ auth.post("/login", async (c) => {
 
   if (!result.success) return c.text("Informe e-mail e senha.", 400);
 
-  const { login, password } = result.data;
+  const { email, password } = result.data;
 
-  const found = await prisma.user.findUnique({ where: { email: login } });
+  const found = await prisma.user.findUnique({ where: { email } });
 
   const passwordOk = found && (await bcrypt.compare(password, found.passwordHash));
 
